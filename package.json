@@ -1,0 +1,20 @@
+{
+  "name": "webhook-hub",
+  "version": "1.0.0",
+  "scripts": {
+    "init": "npm run init:api && npm run init:mock && npm run init:web",
+    "init:api": "cd api && npm install && (if not exist .env copy .env.example .env)",
+    "init:mock": "cd mock-subscriber && npm install",
+    "init:web": "cd web && npm install && (if not exist .env copy .env.example .env)",
+    "dev": "concurrently \"npm run dev:api\" \"npm run dev:mock\" \"npm run dev:web\"",
+    "dev:api": "cd api && npm run dev",
+    "dev:mock": "cd mock-subscriber && npm start",
+    "dev:web": "cd web && npm run dev",
+    "test": "npm run test:api && npm run test:web",
+    "test:api": "cd api && npm test",
+    "test:web": "cd web && npm test"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  }
+}

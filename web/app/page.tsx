@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 
 interface Event {
   id: string;
@@ -9,101 +10,139 @@ interface Event {
   delivery: {
     status: string;
     attempts: any[];
+    lastError: string | null;
   };
-  body: any;
 }
 
 export default function Home() {
   const [events, setEvents] = useState<Event[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
-  const [selectedEvent, setSelectedEvent] = useState<Event | null>(null);
+  const [sourceFilter, setSourceFilter] = useState('');
+  const [sources, setSources] = useState<{ id: string; name: string }[]>([]);
   const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
+  const fetchSources = async () => {
+    try {
+      const res = await fetch(`${API_URL}/api/sources`);
+      const data = await res.json();
+      if (Array.isArray(data)) {
+        setSources(data);
+      } else {
+        setSources([]);
+      }
+    } catch (error) {
+      console.error('Ошибка загрузки источников:', error);
+      setSources([]);
+    }
+  };
+
   const fetchEvents = async () => {
-    const url = `${API_URL}/api/events${statusFilter ? `?status=${statusFilter}` : ''}`;
-    const res = await fetch(url);
-    const data = await res.json();
-    setEvents(data.items || []);
+    try {
+      const params = new URLSearchParams();
+      if (statusFilter) params.append('status', statusFilter);
+      if (sourceFilter) params.append('sourceId', sourceFilter);
+
+      const url = `${API_URL}/api/events${params.toString() ? `?${params.toString()}` : ''}`;
+      const res = await fetch(url);
+      const data = await res.json();
+      setEvents(data.items || []);
+    } catch (error) {
+      console.error('Ошибка загрузки событий:', error);
+      setEvents([]);
+    }
   };
 
   const handleRetry = async (eventId: string) => {
-    await fetch(`${API_URL}/api/events/${eventId}/retry`, { method: 'POST' });
-    alert('Доставка повторена');
-    fetchEvents();
-  };
-
-  const viewDetails = async (eventId: string) => {
-    const res = await fetch(`${API_URL}/api/events/${eventId}`);
-    const data = await res.json();
-    setSelectedEvent(data);
+    try {
+      await fetch(`${API_URL}/api/events/${eventId}/retry`, { method: 'POST' });
+      alert('Доставка повторена');
+      fetchEvents();
+    } catch (error) {
+      console.error('Ошибка повторной доставки:', error);
+    }
   };
 
   useEffect(() => {
+    fetchSources();
     fetchEvents();
     const interval = setInterval(fetchEvents, 3000);
     return () => clearInterval(interval);
-  }, [statusFilter]);
+  }, [statusFilter, sourceFilter]);
 
   return (
-    <div style={{ padding: '20px', fontFamily: 'monospace' }}>
+    <div style={{ padding: '20px', fontFamily: 'system-ui, sans-serif' }}>
       <h1>Webhook Hub</h1>
 
-      <div style={{ marginBottom: '20px' }}>
-        <label>Фильтрация статусов: </label>
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-          <option value="">Все</option>
-          <option value="received">Received (pending)</option>
-          <option value="delivered">Delivered</option>
-          <option value="failed">Failed</option>
-        </select>
-        <button onClick={fetchEvents} style={{ marginLeft: '10px' }}>Обновить</button>
+      <div style={{ marginBottom: '20px', display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+        <div>
+          <label htmlFor="status-filter">Статус: </label>
+          <select
+            id="status-filter"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="">Все</option>
+            <option value="received">Получено (в обработке)</option>
+            <option value="delivered">Доставлено</option>
+            <option value="failed">Ошибка</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="source-filter">Источник: </label>
+          <select
+            id="source-filter"
+            value={sourceFilter}
+            onChange={(e) => setSourceFilter(e.target.value)}
+          >
+            <option value="">Все</option>
+            {Array.isArray(sources) && sources.map((s) => (
+              <option key={s.id} value={s.id}>{s.name}</option>
+            ))}
+          </select>
+        </div>
+        <button onClick={fetchEvents}>Обновить</button>
       </div>
 
       <table border={1} cellPadding="8" style={{ width: '100%', borderCollapse: 'collapse' }}>
         <thead>
-        <tr>
+        <tr style={{ background: '#f0f0f0' }}>
           <th>ID</th>
-          <th>Source</th>
-          <th>Received</th>
-          <th>Status</th>
-          <th>Attempts</th>
-          <th>Actions</th>
+          <th>Источник</th>
+          <th>Получено</th>
+          <th>Статус</th>
+          <th>Попытки</th>
+          <th>Последняя ошибка</th>
+          <th>Действия</th>
         </tr>
         </thead>
         <tbody>
-        {events.map(event => (
+        {Array.isArray(events) && events.map(event => (
           <tr key={event.id}>
             <td>{event.id.slice(0, 8)}...</td>
             <td>{event.sourceId.slice(0, 8)}...</td>
-            <td>{new Date(event.receivedAt).toLocaleTimeString()}</td>
+            <td>{new Date(event.receivedAt).toLocaleString()}</td>
             <td style={{
               color: event.delivery.status === 'delivered' ? 'green' :
-                event.delivery.status === 'failed' ? 'red' : 'orange'
+                event.delivery.status === 'failed' ? 'red' : 'orange',
+              fontWeight: 'bold'
             }}>
-              {event.delivery.status}
+              {event.delivery.status === 'delivered' ? 'Доставлено' :
+                event.delivery.status === 'failed' ? 'Ошибка' : 'В обработке'}
             </td>
             <td>{event.delivery.attempts.length}</td>
+            <td style={{ maxWidth: '150px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {event.delivery.lastError || '-'}
+            </td>
             <td>
-              <button onClick={() => viewDetails(event.id)}>Детали</button>
-              {' '}
-              <button onClick={() => handleRetry(event.id)}>Повторить доставку</button>
+              <Link href={`/events/${event.id}`}>
+                <button style={{ marginRight: '5px' }}>Детали</button>
+              </Link>
+              <button onClick={() => handleRetry(event.id)}>Повторить</button>
             </td>
           </tr>
         ))}
         </tbody>
       </table>
-
-      {selectedEvent && (
-        <div style={{
-          position: 'fixed', top: '10%', left: '10%', right: '10%',
-          background: 'white', border: '2px solid black', padding: '20px',
-          maxHeight: '70%', overflow: 'auto'
-        }}>
-          <h2>Event Details</h2>
-          <pre>{JSON.stringify(selectedEvent, null, 2)}</pre>
-          <button onClick={() => setSelectedEvent(null)}>Закрыть</button>
-        </div>
-      )}
     </div>
   );
 }

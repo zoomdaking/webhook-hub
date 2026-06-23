@@ -1,9 +1,0 @@
-{
-  "c36ec5d2-bf7d-48eb-b10c-7eeb7ed23366": {
-    "id": "c36ec5d2-bf7d-48eb-b10c-7eeb7ed23366",
-    "name": "payments",
-    "secret": "my-secret-key-123",
-    "subscriberUrl": "http://localhost:5001/deliver",
-    "createdAt": "2026-06-16T09:53:49.893Z"
-  }
-}

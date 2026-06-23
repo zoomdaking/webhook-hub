@@ -1,5 +1,6 @@
 import { Event, Source, DeliveryAttempt } from './types.js';
 import { updateEvent } from './storage.js';
+import crypto from 'crypto';
 
 interface QueuedEvent {
   event: Event;
@@ -7,9 +8,23 @@ interface QueuedEvent {
   attemptNumber: number;
 }
 
-const delays = [1000, 3000, 9000]; // 1с, 3с, 9с
+const delays = [1000, 3000, 9000];
 let queue: QueuedEvent[] = [];
 let isProcessing = false;
+
+function constantTimeCompare(a: string, b: string): boolean {
+  if (typeof a !== 'string' || typeof b !== 'string') {
+    return false;
+  }
+  try {
+    const bufA = Buffer.from(a);
+    const bufB = Buffer.from(b);
+    if (bufA.length !== bufB.length) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+  } catch {
+    return false;
+  }
+}
 
 async function deliver(event: Event, source: Source): Promise<{ success: boolean; statusCode?: number; error?: string }> {
   const payload = {
@@ -37,24 +52,27 @@ async function deliver(event: Event, source: Source): Promise<{ success: boolean
   } catch (error) {
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Network error'
+      error: error instanceof Error ? error.message : 'Ошибка сети'
     };
   }
 }
 
 async function processEvent(queued: QueuedEvent) {
   const { event, source, attemptNumber } = queued;
-  const attemptIndex = event.delivery.attempts.length;
 
-  console.log(`[Delivery] Event ${event.id}, attempt ${attemptNumber + 1}/${delays.length}`);
+  console.log(`[Доставка] Событие ${event.id}, попытка ${attemptNumber + 1}/${delays.length}`);
 
   const result = await deliver(event, source);
 
   const attempt: DeliveryAttempt = {
     at: new Date().toISOString(),
-    ...(result.statusCode && { statusCode: result.statusCode }),
-    ...(result.error && { error: result.error })
   };
+  if (result.statusCode !== undefined) {
+    attempt.statusCode = result.statusCode;
+  }
+  if (result.error) {
+    attempt.error = result.error;
+  }
 
   await updateEvent(event.id, (e) => {
     e.delivery.attempts.push(attempt);
@@ -62,7 +80,7 @@ async function processEvent(queued: QueuedEvent) {
       e.delivery.status = 'delivered';
       e.delivery.lastError = null;
     } else {
-      e.delivery.lastError = result.error || 'Unknown error';
+      e.delivery.lastError = result.error || 'Неизвестная ошибка';
       if (attemptNumber + 1 >= delays.length) {
         e.delivery.status = 'failed';
       } else {
@@ -113,3 +131,5 @@ export async function retryEvent(event: Event, source: Source) {
     enqueueDelivery(updated, source);
   }
 }
+
+export { constantTimeCompare };

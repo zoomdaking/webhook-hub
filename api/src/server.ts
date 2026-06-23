@@ -2,7 +2,7 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { v4 as uuidv4 } from 'uuid';
 import { getSource, saveSource, getEvent, getEvents, saveEvent } from './storage.js';
-import { enqueueDelivery, retryEvent } from './delivery-queue.js';
+import { enqueueDelivery, retryEvent, constantTimeCompare } from './delivery-queue.js';
 import { CreateSourceBody, Event } from './types.js';
 
 const fastify = Fastify({ logger: true });
@@ -22,7 +22,7 @@ fastify.post('/api/sources', async (request, reply) => {
   const body = request.body as CreateSourceBody;
 
   if (!body.name || body.name.length < 1 || body.name.length > 64) {
-    return reply.status(400).send({ error: 'Имя обязательно (1-64 символов)' });
+    return reply.status(400).send({ error: 'Имя обязательно (1-64 символа)' });
   }
 
   const id = uuidv4();
@@ -54,8 +54,8 @@ fastify.post('/webhooks/:sourceId', async (request, reply) => {
 
   if (source.secret) {
     const secretHeader = request.headers['x-webhook-secret'];
-    if (secretHeader !== source.secret) {
-      return reply.status(401).send({ error: 'Invalid secret', code: 'UNAUTHORIZED' });
+    if (typeof secretHeader !== 'string' || !constantTimeCompare(secretHeader, source.secret)) {
+      return reply.status(401).send({ error: 'Неверный секрет', code: 'UNAUTHORIZED' });
     }
   }
 
@@ -101,7 +101,7 @@ fastify.get('/api/events', async (request, reply) => {
 
   if (query.status) {
     if (query.status === 'received') {
-      events = events.filter(e => e.delivery.status === 'pending');
+      events = events.filter(e => e.delivery.status === 'pending' && e.delivery.attempts.length === 0);
     } else {
       events = events.filter(e => e.delivery.status === query.status);
     }
@@ -152,7 +152,7 @@ fastify.post('/api/events/:id/retry', async (request, reply) => {
 const start = async () => {
   const port = parseInt(process.env.API_PORT || '4002');
   await fastify.listen({ port, host: '0.0.0.0' });
-  console.log(`API сервер запущен http://localhost:${port}`);
+  console.log(`API сервер запущен на http://localhost:${port}`);
 };
 
 start();
